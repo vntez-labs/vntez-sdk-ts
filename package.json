@@ -1,6 +1,6 @@
 {
   "name": "@vntez/sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-dependency TypeScript SDK for VNTEZ Platform - OAuth2 PKCE, R2 Upload, Remote Config",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",

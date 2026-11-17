@@ -99,19 +99,21 @@ export class AuthModule {
     codeVerifier: string,
     redirectUri?: string
   ): Promise<TokenResponse> {
-    const formData = new FormData();
-    formData.append('grant_type', 'authorization_code');
-    formData.append('code', code);
-    formData.append('client_id', this.appId);
-    formData.append('code_verifier', codeVerifier);
-    formData.append('redirect_uri', redirectUri || window.location.origin);
+    const params = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      client_id: this.appId,
+      code_verifier: codeVerifier,
+      redirect_uri: redirectUri || window.location.origin,
+    });
 
     const response = await fetch(`${this.iamUrl}/oauth/token`, {
       method: 'POST',
-      body: formData,
       headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
         'Accept': 'application/json',
       },
+      body: params.toString(),
     });
 
     if (!response.ok) {
