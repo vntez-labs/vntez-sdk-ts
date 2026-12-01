@@ -1,23 +1,23 @@
-// PKCE Code Verifier Generator (64 characters)
-export function generateCodeVerifier(): string {
+// 64 random bytes produce an 86-character PKCE verifier.
+export function generateCodeVerifier(provider: Crypto = globalThis.crypto): string {
   const randomBytes = new Uint8Array(64);
-  crypto.getRandomValues(randomBytes);
+  provider.getRandomValues(randomBytes);
   return base64UrlEncode(randomBytes);
 }
 
 // Generate Code Challenge from Code Verifier
-export async function generateCodeChallenge(codeVerifier: string): Promise<string> {
+export async function generateCodeChallenge(codeVerifier: string, provider: Crypto = globalThis.crypto): Promise<string> {
   const encoder = new TextEncoder();
   const data = encoder.encode(codeVerifier);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  const hashBuffer = await provider.subtle.digest('SHA-256', data);
   const hashBytes = new Uint8Array(hashBuffer);
   return base64UrlEncode(hashBytes);
 }
 
-// Generate random state (32 characters)
-export function generateState(): string {
+// Generate state from 32 random bytes.
+export function generateState(provider: Crypto = globalThis.crypto): string {
   const randomBytes = new Uint8Array(32);
-  crypto.getRandomValues(randomBytes);
+  provider.getRandomValues(randomBytes);
   return base64UrlEncode(randomBytes);
 }
 
@@ -51,6 +51,10 @@ export class BrowserStorage {
 
   removeItem(key: string): void {
     this.storage.removeItem(key);
+  }
+
+  keys(): string[] {
+    return Array.from({ length: this.storage.length }, (_, i) => this.storage.key(i)).filter((key): key is string => key !== null);
   }
 
   clear(): void {

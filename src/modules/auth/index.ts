@@ -1,181 +1,87 @@
-import {
-  generateCodeVerifier,
-  generateCodeChallenge,
-  generateState,
-  BrowserStorage,
-  safeJsonParse,
-} from '../../utils/crypto';
-import type { VntezUser, TokenResponse } from '../../types';
+import { BrowserStorage, safeJsonParse } from '../../utils/crypto';
+import { createPkce, createAuthorizationUrl, exchangeCode, getUserInfo, normalizeUserInfo, createLogoutUrl, OAuthError } from '../../oauth';
+import type { VntezUser } from '../../types';
 
-const STATE_KEY = 'vntez_oauth_state';
-const VERIFIER_KEY = 'vntez_oauth_verifier';
-const TOKEN_KEY = 'vntez_access_token';
-const USER_KEY = 'vntez_user_profile';
+type Transaction = { verifier: string; redirectUri: string; expiresAt: number };
+type Session = { accessToken: string; user: VntezUser; expiresAt: number };
+const TRANSACTION_LIFETIME = 300000;
 
 export class AuthModule {
-  private readonly appId: string;
-  private readonly iamUrl: string;
+  private readonly config: { clientId: string; iamUrl: string };
   private readonly sessionStorage: BrowserStorage;
   private readonly localStorage: BrowserStorage;
+  private readonly prefix: string;
 
   constructor(config: { appId: string; iamUrl?: string }) {
-    this.appId = config.appId;
-    this.iamUrl = config.iamUrl || 'https://vntez-iam.vercel.app';
+    this.config = { clientId: config.appId, iamUrl: config.iamUrl || 'https://vntez-iam.vercel.app' };
+    this.prefix = `vntez:${encodeURIComponent(config.appId)}:`;
     this.sessionStorage = new BrowserStorage('session');
     this.localStorage = new BrowserStorage('local');
   }
 
   async signIn(options?: { redirectUri?: string }): Promise<void> {
-    if (typeof window === 'undefined') {
-      throw new Error('signIn can only be called in a browser environment');
-    }
-
-    const codeVerifier = generateCodeVerifier();
-    const state = generateState();
-    const codeChallenge = await generateCodeChallenge(codeVerifier);
-
-    // Store PKCE data in sessionStorage
-    this.sessionStorage.setItem(STATE_KEY, state);
-    this.sessionStorage.setItem(VERIFIER_KEY, codeVerifier);
-
-    const params = new URLSearchParams({
-      response_type: 'code',
-      client_id: this.appId,
-      redirect_uri: options?.redirectUri || window.location.origin,
-      state,
-      code_challenge: codeChallenge,
-      code_challenge_method: 'S256',
-      scope: 'openid profile email',
-    });
-
-    const authUrl = `${this.iamUrl}/oauth/authorize?${params.toString()}`;
-    window.location.href = authUrl;
+    if (typeof window === 'undefined') throw new Error('signIn can only be called in a browser environment');
+    const requested = options?.redirectUri || window.location.origin;
+    const redirectUri = requested.startsWith('/') ? new URL(requested, window.location.origin).href : requested;
+    const { verifier, challenge, state } = await createPkce();
+    const url = createAuthorizationUrl(this.config, { redirectUri, state, codeChallenge: challenge });
+    this.pruneTransactions();
+    this.sessionStorage.setItem(this.transactionKey(state), JSON.stringify({ verifier, redirectUri, expiresAt: Date.now() + TRANSACTION_LIFETIME }));
+    window.location.href = url;
   }
 
   async handleCallback(redirectUri?: string): Promise<{ accessToken: string; user: VntezUser }> {
-    if (typeof window === 'undefined') {
-      throw new Error('handleCallback can only be called in a browser environment');
-    }
-
-    const urlParams = new URLSearchParams(window.location.search);
-    const code = urlParams.get('code');
-    const state = urlParams.get('state');
-
-    if (!code) {
-      throw new Error('Missing authorization code in URL');
-    }
-
-    const savedState = this.sessionStorage.getItem(STATE_KEY);
-    const codeVerifier = this.sessionStorage.getItem(VERIFIER_KEY);
-
-    // Clean up session storage
-    this.sessionStorage.removeItem(STATE_KEY);
-    this.sessionStorage.removeItem(VERIFIER_KEY);
-
-    if (!state || !savedState || state !== savedState) {
-      throw new Error('CSRF state mismatch');
-    }
-
-    if (!codeVerifier) {
-      throw new Error('Missing code verifier');
-    }
-
-    // Exchange code for access token
-    const tokenData = await this.exchangeCodeForToken(code, codeVerifier, redirectUri);
-    const accessToken = tokenData.access_token;
-
-    // Get user info
-    const userInfo = await this.getUserInfo(accessToken);
-
-    // Store in localStorage
-    this.localStorage.setItem(TOKEN_KEY, accessToken);
-    this.localStorage.setItem(USER_KEY, JSON.stringify(userInfo));
-
-    return { accessToken, user: userInfo };
-  }
-
-  private async exchangeCodeForToken(
-    code: string,
-    codeVerifier: string,
-    redirectUri?: string
-  ): Promise<TokenResponse> {
-    const params = new URLSearchParams({
-      grant_type: 'authorization_code',
-      code,
-      client_id: this.appId,
-      code_verifier: codeVerifier,
-      redirect_uri: redirectUri || window.location.origin,
-    });
-
-    const response = await fetch(`${this.iamUrl}/oauth/token`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Accept': 'application/json',
-      },
-      body: params.toString(),
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Token exchange failed: ${response.status} ${errorText}`);
-    }
-
-    return response.json();
-  }
-
-  private async getUserInfo(accessToken: string): Promise<VntezUser> {
-    const response = await fetch(`${this.iamUrl}/oauth/userinfo`, {
-      method: 'GET',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'X-App-Id': this.appId,
-        'Accept': 'application/json',
-      },
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Failed to get user info: ${response.status} ${errorText}`);
-    }
-
-    return response.json();
+    if (typeof window === 'undefined') throw new Error('handleCallback can only be called in a browser environment');
+    const params = new URLSearchParams(window.location.search);
+    if (['state', 'code', 'error'].some(key => params.getAll(key).length > 1)) throw new Error('Duplicate OAuth callback parameters');
+    const state = params.get('state');
+    if (!state) throw new Error('CSRF state mismatch');
+    const key = this.transactionKey(state);
+    const tx = safeJsonParse<Transaction>(this.sessionStorage.getItem(key));
+    this.sessionStorage.removeItem(key);
+    if (!tx || !Number.isFinite(tx.expiresAt) || tx.expiresAt <= Date.now() || tx.expiresAt > Date.now() + TRANSACTION_LIFETIME) throw new Error('Invalid or expired OAuth transaction');
+    if (redirectUri && (redirectUri.startsWith('/') ? new URL(redirectUri, window.location.origin).href : redirectUri) !== tx.redirectUri) throw new Error('Redirect URI mismatch');
+    if (params.has('error')) throw new OAuthError(/^[a-z_]{1,64}$/.test(params.get('error')!) ? params.get('error')! : 'authorization_failed');
+    const code = params.get('code');
+    if (!code) throw new Error('Missing authorization code in URL');
+    const startedAt = Date.now();
+    const token = await exchangeCode(this.config, { code, codeVerifier: tx.verifier, redirectUri: tx.redirectUri });
+    const user = normalizeUserInfo(await getUserInfo(this.config, token.access_token));
+    const expiresAt = startedAt + token.expires_in * 1000;
+    if (expiresAt <= Date.now()) throw new Error('Token expired during authentication');
+    this.localStorage.setItem(this.prefix + 'session', JSON.stringify({ accessToken: token.access_token, user, expiresAt }));
+    return { accessToken: token.access_token, user };
   }
 
   signOut(redirectUrl?: string): void {
-    // Clear local storage
-    this.localStorage.removeItem(TOKEN_KEY);
-    this.localStorage.removeItem(USER_KEY);
+    this.localStorage.removeItem(this.prefix + 'session');
+    for (const key of this.sessionStorage.keys()) if (key.startsWith(this.prefix + 'transaction:')) this.sessionStorage.removeItem(key);
+    if (typeof window !== 'undefined') window.location.href = createLogoutUrl(this.config, {
+      endpoint: '/oauth/logout', redirectUri: new URL(redirectUrl || window.location.origin, window.location.origin).href,
+    });
+  }
 
-    if (typeof window !== 'undefined') {
-      const logoutUrl = new URL(`${this.iamUrl}/auth/logout`);
-      if (redirectUrl) {
-        logoutUrl.searchParams.set('redirect_url', redirectUrl);
-      } else if (window.location.origin) {
-        logoutUrl.searchParams.set('redirect_url', window.location.origin);
+  getToken(): string | null { return this.readSession()?.accessToken ?? null; }
+  getUser(): VntezUser | null { return this.readSession()?.user ?? null; }
+  isAuthenticated(): boolean { return this.getToken() !== null; }
+
+  private readSession(): Session | null {
+    try {
+      const key = this.prefix + 'session';
+      const session = safeJsonParse<Session>(this.localStorage.getItem(key));
+      if (!session || typeof session.accessToken !== 'string' || !session.accessToken || !Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now()) {
+        this.localStorage.removeItem(key);
+        return null;
       }
-      window.location.href = logoutUrl.toString();
-    }
+      return session;
+    } catch { return null; }
   }
-
-  getToken(): string | null {
-    try {
-      return this.localStorage.getItem(TOKEN_KEY);
-    } catch {
-      return null;
+  private transactionKey(state: string): string { return this.prefix + 'transaction:' + state; }
+  private pruneTransactions(): void {
+    for (const key of this.sessionStorage.keys()) {
+      if (!key.startsWith(this.prefix + 'transaction:')) continue;
+      const tx = safeJsonParse<Transaction>(this.sessionStorage.getItem(key));
+      if (!tx || !Number.isFinite(tx.expiresAt) || tx.expiresAt <= Date.now()) this.sessionStorage.removeItem(key);
     }
-  }
-
-  getUser(): VntezUser | null {
-    try {
-      const userJson = this.localStorage.getItem(USER_KEY);
-      return safeJsonParse<VntezUser>(userJson);
-    } catch {
-      return null;
-    }
-  }
-
-  isAuthenticated(): boolean {
-    return this.getToken() !== null;
   }
 }
