@@ -74,6 +74,62 @@ export function exchangeCode(config: PublicOAuthConfig, options: CodeExchange) {
   if (config.clientType && config.clientType !== 'public' || 'clientSecret' in config) throw new Error('Confidential clients require @vntez/sdk/server');
   return sendTokenRequest(config, options);
 }
+export async function sendRefreshTokenRequest(
+  config: OAuthConfig,
+  refreshToken: string,
+  authorization?: string,
+): Promise<TokenResponse & { expires_in: number }> {
+  if (!refreshToken) throw new Error('refreshToken is required');
+  const url = endpoint(config, '/oauth/token');
+  const body = new URLSearchParams({
+    grant_type: 'refresh_token',
+    client_id: config.clientId,
+    refresh_token: refreshToken,
+  });
+  const data = await readOAuthResponse(await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', ...(authorization ? { Authorization: authorization } : {}) },
+    body: body.toString(),
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(10000),
+  })) as TokenResponse;
+  if (!data || typeof data.access_token !== 'string' || !data.access_token ||
+      typeof data.token_type !== 'string' || data.token_type.toLowerCase() !== 'bearer' ||
+      typeof data.expires_in !== 'number' || !Number.isFinite(data.expires_in) || data.expires_in <= 0) {
+    throw new Error('Invalid token response');
+  }
+  return data as TokenResponse & { expires_in: number };
+}
+export function refreshAccessToken(config: PublicOAuthConfig, refreshToken: string) {
+  if (config.clientType && config.clientType !== 'public' || 'clientSecret' in config) {
+    throw new Error('Confidential clients require @vntez/sdk/server');
+  }
+  return sendRefreshTokenRequest(config, refreshToken);
+}
+export async function sendRevokeRequest(
+  config: OAuthConfig,
+  token: string,
+  authorization?: string,
+): Promise<void> {
+  if (!token) return;
+  const url = endpoint(config, '/oauth/revoke');
+  const body = new URLSearchParams({ client_id: config.clientId, token });
+  await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', ...(authorization ? { Authorization: authorization } : {}) },
+    body: body.toString(),
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => {});
+}
+export function revokeToken(config: PublicOAuthConfig, token: string) {
+  if (config.clientType && config.clientType !== 'public' || 'clientSecret' in config) {
+    throw new Error('Confidential clients require @vntez/sdk/server');
+  }
+  return sendRevokeRequest(config, token);
+}
 export async function getUserInfo(config: OAuthConfig, accessToken: string): Promise<OAuthUserInfo> {
   const url = endpoint(config, '/oauth/userinfo');
   url.searchParams.set('app_id', config.clientId);

@@ -1,9 +1,27 @@
 import { BrowserStorage, safeJsonParse } from '../../utils/crypto';
-import { createPkce, createAuthorizationUrl, exchangeCode, getUserInfo, normalizeUserInfo, createLogoutUrl, OAuthError, type OAuthPrompt } from '../../oauth';
+import {
+  createPkce,
+  createAuthorizationUrl,
+  exchangeCode,
+  refreshAccessToken,
+  revokeToken,
+  getUserInfo,
+  normalizeUserInfo,
+  createLogoutUrl,
+  OAuthError,
+  type OAuthPrompt,
+} from '../../oauth';
+import {
+  hasAllPermissions,
+  hasAnyPermission,
+  hasPermission,
+  hasRole,
+  isGlobalAdmin,
+} from '../../permissions';
 import type { VntezUser } from '../../types';
 
 type Transaction = { verifier: string; redirectUri: string; expiresAt: number };
-type Session = { accessToken: string; user: VntezUser; expiresAt: number };
+type Session = { accessToken: string; refreshToken?: string; user: VntezUser; expiresAt: number };
 const TRANSACTION_LIFETIME = 300000;
 
 export class AuthModule {
@@ -30,7 +48,7 @@ export class AuthModule {
     window.location.href = url;
   }
 
-  async handleCallback(redirectUri?: string): Promise<{ accessToken: string; user: VntezUser }> {
+  async handleCallback(redirectUri?: string): Promise<{ accessToken: string; refreshToken?: string; user: VntezUser }> {
     if (typeof window === 'undefined') throw new Error('handleCallback can only be called in a browser environment');
     const params = new URLSearchParams(window.location.search);
     if (['state', 'code', 'error'].some(key => params.getAll(key).length > 1)) throw new Error('Duplicate OAuth callback parameters');
@@ -49,21 +67,58 @@ export class AuthModule {
     const user = normalizeUserInfo(await getUserInfo(this.config, token.access_token));
     const expiresAt = startedAt + token.expires_in * 1000;
     if (expiresAt <= Date.now()) throw new Error('Token expired during authentication');
-    this.localStorage.setItem(this.prefix + 'session', JSON.stringify({ accessToken: token.access_token, user, expiresAt }));
-    return { accessToken: token.access_token, user };
+    this.localStorage.setItem(this.prefix + 'session', JSON.stringify({
+      accessToken: token.access_token,
+      ...(token.refresh_token ? { refreshToken: token.refresh_token } : {}),
+      user,
+      expiresAt,
+    }));
+    return {
+      accessToken: token.access_token,
+      ...(token.refresh_token ? { refreshToken: token.refresh_token } : {}),
+      user,
+    };
+  }
+
+  async refresh(): Promise<{ accessToken: string; refreshToken?: string; user: VntezUser }> {
+    const raw = safeJsonParse<Session>(this.localStorage.getItem(this.prefix + 'session'));
+    if (!raw?.refreshToken) throw new Error('No refresh token available');
+    const startedAt = Date.now();
+    const token = await refreshAccessToken(this.config, raw.refreshToken);
+    const user = normalizeUserInfo(await getUserInfo(this.config, token.access_token));
+    const expiresAt = startedAt + token.expires_in * 1000;
+    const nextRefresh = token.refresh_token || raw.refreshToken;
+    this.localStorage.setItem(this.prefix + 'session', JSON.stringify({
+      accessToken: token.access_token,
+      refreshToken: nextRefresh,
+      user,
+      expiresAt,
+    }));
+    return { accessToken: token.access_token, refreshToken: nextRefresh, user };
   }
 
   signOut(redirectUrl?: string): void {
+    const raw = safeJsonParse<Session>(this.localStorage.getItem(this.prefix + 'session'));
     this.localStorage.removeItem(this.prefix + 'session');
     for (const key of this.sessionStorage.keys()) if (key.startsWith(this.prefix + 'transaction:')) this.sessionStorage.removeItem(key);
+    if (raw?.refreshToken) {
+      void revokeToken(this.config, raw.refreshToken);
+    }
     if (typeof window !== 'undefined') window.location.href = createLogoutUrl(this.config, {
       endpoint: '/oauth/logout', redirectUri: new URL(redirectUrl || window.location.origin, window.location.origin).href,
     });
   }
 
   getToken(): string | null { return this.readSession()?.accessToken ?? null; }
+  getRefreshToken(): string | null { return this.readSession()?.refreshToken ?? null; }
   getUser(): VntezUser | null { return this.readSession()?.user ?? null; }
   isAuthenticated(): boolean { return this.getToken() !== null; }
+
+  can(permission: string): boolean { return hasPermission(this.getUser(), permission); }
+  canAny(permissions: readonly string[]): boolean { return hasAnyPermission(this.getUser(), permissions); }
+  canAll(permissions: readonly string[]): boolean { return hasAllPermissions(this.getUser(), permissions); }
+  hasRole(role: string): boolean { return hasRole(this.getUser(), role); }
+  isAdmin(): boolean { return isGlobalAdmin(this.getUser()); }
 
   private readSession(): Session | null {
     try {

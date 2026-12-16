@@ -1,23 +1,59 @@
 // Package exports disable this entry entirely for browser resolution.
 import { webcrypto } from 'node:crypto';
 import { generateCodeVerifier, generateCodeChallenge, generateState } from './utils/crypto';
-import { sendTokenRequest, type PublicOAuthConfig, type CodeExchange } from './oauth';
+import {
+  sendTokenRequest,
+  sendRefreshTokenRequest,
+  sendRevokeRequest,
+  type PublicOAuthConfig,
+  type CodeExchange,
+} from './oauth';
+
 export { createAuthorizationUrl, createLogoutUrl, getUserInfo, normalizeUserInfo, OAuthError } from './oauth';
 export type { OAuthConfig, PublicOAuthConfig, CodeExchange, OAuthUserInfo, OAuthPrompt } from './oauth';
+export {
+  hasPermission,
+  hasAnyPermission,
+  hasAllPermissions,
+  hasRole,
+  hasAnyRole,
+  isGlobalAdmin,
+} from './permissions';
+export type { PermissionSubject } from './permissions';
+export { sealSession, unsealSession, parseCookies, serializeCookie } from './session-crypto';
+
 export interface ConfidentialOAuthConfig {
-  clientType: 'confidential'; clientId: string; iamUrl: string; clientSecret: string;
+  clientType: 'confidential';
+  clientId: string;
+  iamUrl: string;
+  clientSecret: string;
 }
 export type ServerOAuthConfig = PublicOAuthConfig | ConfidentialOAuthConfig;
-export function exchangeCode(config: ServerOAuthConfig, options: CodeExchange) {
+
+function buildServerAuthHeader(config: ServerOAuthConfig): string | undefined {
   if (typeof window !== 'undefined') throw new Error('Server OAuth is unavailable in browsers');
   if (config.clientType !== 'confidential') {
     if ('clientSecret' in config) throw new Error('Public clients cannot authenticate with a secret');
-    return sendTokenRequest(config, options);
+    return undefined;
   }
   if (!config.clientSecret) throw new Error('Confidential client secret is required');
   const encode = (value: string) => new URLSearchParams({ v: value }).toString().slice(2);
-  const authorization = `Basic ${btoa(`${encode(config.clientId)}:${encode(config.clientSecret)}`)}`;
+  return `Basic ${btoa(`${encode(config.clientId)}:${encode(config.clientSecret)}`)}`;
+}
+
+export function exchangeCode(config: ServerOAuthConfig, options: CodeExchange) {
+  const authorization = buildServerAuthHeader(config);
   return sendTokenRequest({ clientId: config.clientId, iamUrl: config.iamUrl }, options, authorization);
+}
+
+export function refreshToken(config: ServerOAuthConfig, token: string) {
+  const authorization = buildServerAuthHeader(config);
+  return sendRefreshTokenRequest({ clientId: config.clientId, iamUrl: config.iamUrl }, token, authorization);
+}
+
+export function revokeToken(config: ServerOAuthConfig, token: string) {
+  const authorization = buildServerAuthHeader(config);
+  return sendRevokeRequest({ clientId: config.clientId, iamUrl: config.iamUrl }, token, authorization);
 }
 
 // Node 18 does not expose global Web Crypto in every invocation mode.
