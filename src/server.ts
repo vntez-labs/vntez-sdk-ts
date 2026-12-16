@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto';
 import { generateCodeVerifier, generateCodeChallenge, generateState } from './utils/crypto';
 import { sendTokenRequest, type PublicOAuthConfig, type CodeExchange } from './oauth';
 export { createAuthorizationUrl, createLogoutUrl, getUserInfo, normalizeUserInfo, OAuthError } from './oauth';
-export type { OAuthConfig, PublicOAuthConfig, CodeExchange, OAuthUserInfo } from './oauth';
+export type { OAuthConfig, PublicOAuthConfig, CodeExchange, OAuthUserInfo, OAuthPrompt } from './oauth';
 export interface ConfidentialOAuthConfig {
   clientType: 'confidential'; clientId: string; iamUrl: string; clientSecret: string;
 }

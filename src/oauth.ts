@@ -30,15 +30,18 @@ export async function createPkce(): Promise<{ verifier: string; challenge: strin
   const verifier = generateCodeVerifier();
   return { verifier, challenge: await generateCodeChallenge(verifier), state: generateState() };
 }
+export type OAuthPrompt = 'login' | 'select_account' | 'consent';
 export function createAuthorizationUrl(config: OAuthConfig, options: {
-  redirectUri: string; state: string; codeChallenge: string;
+  redirectUri: string; state: string; codeChallenge: string; prompt?: OAuthPrompt;
 }): string {
   validateRedirectUri(options.redirectUri);
   if (!options.state || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(options.codeChallenge)) throw new Error('State and S256 challenge are required');
   const url = endpoint(config, '/oauth/authorize');
-  url.search = new URLSearchParams({ response_type: 'code', client_id: config.clientId,
+  const params = new URLSearchParams({ response_type: 'code', client_id: config.clientId,
     redirect_uri: options.redirectUri, state: options.state, code_challenge: options.codeChallenge,
-    code_challenge_method: 'S256', scope: 'openid profile email' }).toString();
+    code_challenge_method: 'S256', scope: 'openid profile email' });
+  if (options.prompt) params.set('prompt', options.prompt);
+  url.search = params.toString();
   return url.href;
 }
 export interface CodeExchange { code: string; codeVerifier: string; redirectUri: string }

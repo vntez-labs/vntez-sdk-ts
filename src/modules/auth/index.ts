@@ -1,5 +1,5 @@
 import { BrowserStorage, safeJsonParse } from '../../utils/crypto';
-import { createPkce, createAuthorizationUrl, exchangeCode, getUserInfo, normalizeUserInfo, createLogoutUrl, OAuthError } from '../../oauth';
+import { createPkce, createAuthorizationUrl, exchangeCode, getUserInfo, normalizeUserInfo, createLogoutUrl, OAuthError, type OAuthPrompt } from '../../oauth';
 import type { VntezUser } from '../../types';
 
 type Transaction = { verifier: string; redirectUri: string; expiresAt: number };
@@ -19,12 +19,12 @@ export class AuthModule {
     this.localStorage = new BrowserStorage('local');
   }
 
-  async signIn(options?: { redirectUri?: string }): Promise<void> {
+  async signIn(options?: { redirectUri?: string; prompt?: OAuthPrompt }): Promise<void> {
     if (typeof window === 'undefined') throw new Error('signIn can only be called in a browser environment');
     const requested = options?.redirectUri || window.location.origin;
     const redirectUri = requested.startsWith('/') ? new URL(requested, window.location.origin).href : requested;
     const { verifier, challenge, state } = await createPkce();
-    const url = createAuthorizationUrl(this.config, { redirectUri, state, codeChallenge: challenge });
+    const url = createAuthorizationUrl(this.config, { redirectUri, state, codeChallenge: challenge, prompt: options?.prompt });
     this.pruneTransactions();
     this.sessionStorage.setItem(this.transactionKey(state), JSON.stringify({ verifier, redirectUri, expiresAt: Date.now() + TRANSACTION_LIFETIME }));
     window.location.href = url;

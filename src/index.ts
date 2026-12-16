@@ -10,4 +10,4 @@ export { UploadModule } from './modules/upload';
 export * from './types';
 
 export { createPkce, createAuthorizationUrl, createLogoutUrl, exchangeCode, getUserInfo, normalizeUserInfo, OAuthError } from "./oauth";
-export type { OAuthConfig, PublicOAuthConfig, CodeExchange, OAuthUserInfo } from "./oauth";
+export type { OAuthConfig, PublicOAuthConfig, CodeExchange, OAuthUserInfo, OAuthPrompt } from "./oauth";
