@@ -138,13 +138,18 @@ export function createVntezAuthHandler(config: VntezAuthHandlerConfig) {
     const stored = unsealSession<StoredSession>(sealed, config.sessionSecret, 'session');
     if (!stored || !stored.accessToken) return null;
 
-    // Access token still valid with buffer
-    if (stored.expiresAt > Date.now() + REFRESH_BUFFER_MS) {
+    const now = Date.now();
+    // Keep a still-valid session available if IAM is temporarily unreachable.
+    if (stored.expiresAt > now + REFRESH_BUFFER_MS) {
       return { user: stored.user, accessToken: stored.accessToken, refreshed: false };
     }
 
     // Expired or expiring soon: transparently rotate via refresh_token
-    if (!stored.refreshToken) return null;
+    if (!stored.refreshToken) {
+      return stored.expiresAt > now
+        ? { user: stored.user, accessToken: stored.accessToken, refreshed: false }
+        : null;
+    }
     try {
       const startedAt = Date.now();
       const next = await refreshServerToken(oauthConfig, stored.refreshToken);
@@ -162,7 +167,9 @@ export function createVntezAuthHandler(config: VntezAuthHandlerConfig) {
         setCookieHeader: buildSessionCookie(updated, isSecure(request)),
       };
     } catch {
-      return null;
+      return stored.expiresAt > Date.now()
+        ? { user: stored.user, accessToken: stored.accessToken, refreshed: false }
+        : null;
     }
   }
 
@@ -274,8 +281,14 @@ export function createVntezAuthHandler(config: VntezAuthHandlerConfig) {
     const sealed = cookies[sessionCookieName];
     const stored = sealed ? unsealSession<StoredSession>(sealed, config.sessionSecret, 'session') : null;
 
+    let revoked = !stored?.refreshToken;
     if (stored?.refreshToken) {
-      await revokeServerToken(oauthConfig, stored.refreshToken);
+      try {
+        await revokeServerToken(oauthConfig, stored.refreshToken);
+        revoked = true;
+      } catch {
+        // Always clear the local session even when IAM is unavailable.
+      }
     }
 
     const postLogoutUri = new URL(postLogoutPath, new URL(request.url).origin).href;
@@ -285,7 +298,7 @@ export function createVntezAuthHandler(config: VntezAuthHandlerConfig) {
     );
 
     return jsonResponse(
-      { success: true, logoutUrl },
+      { success: true, revoked, logoutUrl },
       200,
       { 'Set-Cookie': clearCookie(sessionCookieName, secure) },
     );

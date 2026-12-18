@@ -2,6 +2,30 @@ export interface VntezClientConfig {
   appId: string;
   iamUrl?: string;      // default: 'https://vntez-iam.vercel.app'
   uploadUrl?: string;   // default: 'https://upload.vntez.com'
+  analytics?: VntezAnalyticsConfig;
+}
+
+/** Shared top-level SDK configuration. `appId` is required by auth/config/upload modules. */
+export interface VntezConfig {
+  appId?: string;
+  iamUrl?: string;
+  uploadUrl?: string;
+  analytics?: VntezAnalyticsConfig;
+}
+
+export interface VntezAnalyticsConfig {
+  /** Public project key. It identifies a collection project and is safe for browser use. */
+  projectKey: string;
+  /** Analytics Worker origin, for example `https://analytics.example.com`. */
+  endpoint: string;
+  /** Events per request before a batch is sent. Defaults to 20. */
+  flushAt?: number;
+  /** Background flush interval in milliseconds. Defaults to 5000. */
+  flushIntervalMs?: number;
+  /** Maximum in-memory queue size. Defaults to 500. */
+  maxQueueSize?: number;
+  /** Maximum UTF-8 batch body size. Defaults to 48000 bytes. */
+  maxBatchBytes?: number;
 }
 
 export interface VntezUser {

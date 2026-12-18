@@ -56,8 +56,10 @@ test('invalid token responses and protocol errors fail without leaking response 
   globalThis.fetch = async () => Response.json({ error: 'invalid_client', error_description: 'SECRET' }, { status: 401 });
   try { await exchangeCode(config, options); throw new Error('expected failure'); } catch (e) { expect(String(e)).toContain('invalid_client'); expect(String(e)).not.toContain('SECRET'); }
 });
-test('server import is storage-free; legacy client still requires browser', () => {
-  expect(() => new VntezClient({ appId: 'app' })).toThrow('browser');
+test('server import and lazy client construction are storage-free', () => {
+  const client = new VntezClient({ appId: 'app' });
+  expect(client).toBeDefined();
+  expect(() => client.auth).toThrow('Browser storage');
   expect(new URL(createLogoutUrl(config, { endpoint: '/oauth/logout', redirectUri: 'https://app.test' })).pathname).toBe('/oauth/logout');
   expect(new URL(createLogoutUrl(config, { endpoint: '/auth/logout' })).pathname).toBe('/auth/logout');
 });

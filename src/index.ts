@@ -1,13 +1,15 @@
-// Core Client
-export { VntezClient } from './client';
+// Core SDK and backwards-compatible class name
+export { Vntez, VntezClient } from './client';
 
 // Modules
 export { AuthModule } from './modules/auth';
 export { ConfigModule } from './modules/config';
 export { UploadModule } from './modules/upload';
+export { AnalyticsModule } from './modules/analytics';
 
 // Types
 export * from './types';
+export type { VntezAnalyticsEvent } from './modules/analytics';
 
 // OAuth Helpers
 export {

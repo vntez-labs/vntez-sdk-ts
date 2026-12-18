@@ -1,7 +1,7 @@
 {
   "name": "@vntez/sdk",
   "version": "0.3.0",
-  "description": "Zero-dependency TypeScript SDK for VNTEZ Platform - OAuth2 PKCE, R2 Upload, Remote Config",
+  "description": "Zero-dependency modular TypeScript SDK for VNTEZ Platform - OAuth2 PKCE, RBAC, batched analytics, R2 Upload, Remote Config, and offline JWT verification",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -37,6 +37,17 @@
         "types": "./dist/next.d.ts",
         "default": "./dist/next.js"
       }
+    },
+    "./verify": {
+      "browser": null,
+      "import": {
+        "types": "./dist/verify.d.mts",
+        "default": "./dist/verify.mjs"
+      },
+      "require": {
+        "types": "./dist/verify.d.ts",
+        "default": "./dist/verify.js"
+      }
     }
   },
   "files": [
@@ -48,7 +59,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsup src/index.ts src/server.ts src/next.ts --format cjs,esm --dts --clean && tsup src/index.ts --format iife --global-name Vntez",
+    "build": "tsup src/index.ts src/server.ts src/next.ts src/verify.ts --format cjs,esm --dts --clean && tsup src/index.ts --format iife --global-name Vntez",
     "dev": "tsup src/index.ts --format cjs,esm --dts --watch",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",
@@ -59,6 +70,7 @@
     "vntez",
     "sdk",
     "oauth2",
+    "analytics",
     "pkce",
     "upload",
     "r2",

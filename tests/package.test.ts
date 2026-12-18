@@ -25,10 +25,12 @@ test('server named imports cannot resolve in browser bundles', async () => {
   await expect(build({ stdin: { contents: "import { exchangeCode } from '@vntez/sdk/server'; exchangeCode({ clientSecret: 'SENTINEL_SECRET' }, {})", resolveDir: cwd },
     bundle: true, platform: 'browser', write: false, logLevel: 'silent' })).rejects.toThrow();
 });
-test('IIFE loads with browser storage unavailable until client construction', () => {
+test('IIFE and SDK client construct without browser storage until a module is accessed', () => {
   const sandbox: Record<string, any> = {};
   runInNewContext(readFileSync('dist/index.global.js', 'utf8'), sandbox);
   expect(typeof sandbox.Vntez.VntezClient).toBe('function');
   expect(typeof sandbox.Vntez.createPkce).toBe('function');
-  expect(() => new sandbox.Vntez.VntezClient({ appId: 'a' })).toThrow('browser');
+  const client = new sandbox.Vntez.VntezClient({ appId: 'a' });
+  expect(client).toBeDefined();
+  expect(() => client.auth).toThrow('Browser storage');
 });

@@ -21,6 +21,8 @@ export {
 } from './permissions';
 export type { PermissionSubject } from './permissions';
 export { sealSession, unsealSession, parseCookies, serializeCookie } from './session-crypto';
+export { createVntezJwtVerifier, VntezTokenVerificationError } from './jwt-verifier';
+export type { VntezAccessTokenClaims, VntezJwks, VntezJwtVerifierConfig } from './jwt-verifier';
 
 export interface ConfidentialOAuthConfig {
   clientType: 'confidential';
