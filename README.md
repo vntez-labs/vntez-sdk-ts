@@ -9,10 +9,12 @@ Built for modern Browsers, Next.js App Router, Node.js 18+, Cloudflare Workers, 
 ## Installation
 
 ```bash
-bun add @vntez/sdk
+bun add github:vntez-labs/vntez-sdk-ts#v0.3.1
 # or
-npm install @vntez/sdk
+npm install github:vntez-labs/vntez-sdk-ts#v0.3.1
 ```
+
+The `v0.3.1` release is available from GitHub with its built package files included.
 
 ---
 
