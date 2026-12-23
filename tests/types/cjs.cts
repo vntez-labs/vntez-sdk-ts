@@ -1,6 +1,16 @@
 import sdk = require('../../dist/index.js');
+import appSdk = require('../../dist/app.js');
+import authSdk = require('../../dist/auth.js');
+import analyticsSdk = require('../../dist/analytics.js');
+import configSdk = require('../../dist/config.js');
+import uploadSdk = require('../../dist/upload.js');
 import server = require('../../dist/server.js');
 const client: sdk.VntezClient = new sdk.VntezClient({ appId: 'app' });
+const modularApp = appSdk.initializeApp({ clientId: 'app', analytics: { endpoint: 'https://analytics.test', projectKey: 'public-test-key' } }, 'type-test');
+authSdk.getAuth(modularApp).getToken();
+analyticsSdk.getAnalytics(modularApp).page('/type-test');
+configSdk.getConfig(modularApp).get<{ title?: string }>();
+uploadSdk.getUpload(modularApp).getInfo('file-key');
 const config: server.ServerOAuthConfig = { clientType: 'confidential', clientId: 'app', iamUrl: 'https://issuer.test', clientSecret: 'fixture' };
 server.exchangeCode(config, { code: 'code', codeVerifier: 'a'.repeat(43), redirectUri: 'https://app.test/cb' });
 void client;

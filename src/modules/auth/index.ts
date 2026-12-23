@@ -1,4 +1,5 @@
-import { BrowserStorage, safeJsonParse } from '../../utils/crypto';
+import { BrowserStorage } from '../../core/browser-storage';
+import { safeJsonParse } from '../../core/safe-json';
 import {
   createPkce,
   createAuthorizationUrl,
@@ -10,14 +11,14 @@ import {
   createLogoutUrl,
   OAuthError,
   type OAuthPrompt,
-} from '../../oauth';
+} from './oauth';
 import {
   hasAllPermissions,
   hasAnyPermission,
   hasPermission,
   hasRole,
   isGlobalAdmin,
-} from '../../permissions';
+} from './permissions';
 import type { VntezUser } from '../../types';
 
 type Transaction = { verifier: string; redirectUri: string; expiresAt: number };
@@ -97,12 +98,16 @@ export class AuthModule {
     return { accessToken: token.access_token, refreshToken: nextRefresh, user };
   }
 
-  signOut(redirectUrl?: string): void {
+  async signOut(redirectUrl?: string): Promise<void> {
     const raw = safeJsonParse<Session>(this.localStorage.getItem(this.prefix + 'session'));
     this.localStorage.removeItem(this.prefix + 'session');
     for (const key of this.sessionStorage.keys()) if (key.startsWith(this.prefix + 'transaction:')) this.sessionStorage.removeItem(key);
     if (raw?.refreshToken) {
-      void revokeToken(this.config, raw.refreshToken);
+      try {
+        await revokeToken(this.config, raw.refreshToken);
+      } catch {
+        // Local sign-out must still finish if IAM cannot confirm revocation.
+      }
     }
     if (typeof window !== 'undefined') window.location.href = createLogoutUrl(this.config, {
       endpoint: '/oauth/logout', redirectUri: new URL(redirectUrl || window.location.origin, window.location.origin).href,

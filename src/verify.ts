@@ -1,9 +1,9 @@
 export {
   createVntezJwtVerifier,
   VntezTokenVerificationError,
-} from './jwt-verifier';
+} from './modules/verify/jwt-verifier';
 export type {
   VntezAccessTokenClaims,
   VntezJwks,
   VntezJwtVerifierConfig,
-} from './jwt-verifier';
+} from './modules/verify/jwt-verifier';

@@ -20,38 +20,38 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/next.ts
 var next_exports = {};
 __export(next_exports, {
+  createAuthHandler: () => createAuthHandler,
   createVntezAuthHandler: () => createVntezAuthHandler
 });
 module.exports = __toCommonJS(next_exports);
+
+// src/modules/server/next-handler.ts
 var import_node_crypto3 = require("crypto");
 
-// src/server.ts
+// src/modules/server/index.ts
 var import_node_crypto2 = require("crypto");
 
-// src/utils/crypto.ts
+// src/modules/auth/pkce.ts
 function generateCodeVerifier(provider = globalThis.crypto) {
   const randomBytes2 = new Uint8Array(64);
   provider.getRandomValues(randomBytes2);
   return base64UrlEncode(randomBytes2);
 }
 async function generateCodeChallenge(codeVerifier, provider = globalThis.crypto) {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(codeVerifier);
-  const hashBuffer = await provider.subtle.digest("SHA-256", data);
-  const hashBytes = new Uint8Array(hashBuffer);
-  return base64UrlEncode(hashBytes);
+  const data = new TextEncoder().encode(codeVerifier);
+  const hash = await provider.subtle.digest("SHA-256", data);
+  return base64UrlEncode(new Uint8Array(hash));
 }
 function generateState(provider = globalThis.crypto) {
   const randomBytes2 = new Uint8Array(32);
   provider.getRandomValues(randomBytes2);
   return base64UrlEncode(randomBytes2);
 }
-function base64UrlEncode(buffer) {
-  const base64 = btoa(String.fromCharCode(...buffer));
-  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function base64UrlEncode(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// src/oauth.ts
+// src/modules/auth/oauth.ts
 var OAuthError = class extends Error {
   constructor(error, status = 400) {
     super(`OAuth operation failed: ${error}`);
@@ -191,7 +191,7 @@ function createLogoutUrl(config, options) {
   return url.href;
 }
 
-// src/permissions.ts
+// src/modules/auth/permissions.ts
 function matchesSinglePermission(granted, required) {
   if (granted === required || granted === "*:*" || granted === "*") return true;
   const gParts = granted.split(":");
@@ -219,7 +219,7 @@ function hasRole(user, role) {
   return Array.isArray(user.roles) && user.roles.includes(role);
 }
 
-// src/session-crypto.ts
+// src/modules/server/session-crypto.ts
 var import_node_crypto = require("crypto");
 function deriveKey(secret, purpose) {
   if (!secret || secret.length < 16) {
@@ -282,7 +282,7 @@ function serializeCookie(name, value, options = {}) {
   return parts.join("; ");
 }
 
-// src/server.ts
+// src/modules/server/index.ts
 function buildServerAuthHeader(config) {
   if (typeof window !== "undefined") throw new Error("Server OAuth is unavailable in browsers");
   if (config.clientType !== "confidential") {
@@ -311,7 +311,7 @@ async function createPkce() {
   return { verifier, challenge: await generateCodeChallenge(verifier, provider), state: generateState(provider) };
 }
 
-// src/next.ts
+// src/modules/server/next-shared.ts
 var TX_MAX_AGE = 300;
 var SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 var REFRESH_BUFFER_MS = 60 * 1e3;
@@ -328,6 +328,11 @@ function isSameOrigin(request) {
     return false;
   }
 }
+function resolveAction(request, basePath) {
+  const pathname = new URL(request.url).pathname.replace(/\/+$/, "");
+  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length + 1);
+  return pathname.split("/").pop() || "";
+}
 function jsonResponse(body, status = 200, extraHeaders) {
   return new Response(JSON.stringify(body), {
     status,
@@ -339,7 +344,9 @@ function redirectResponse(location, setCookie) {
   if (setCookie) headers.append("Set-Cookie", setCookie);
   return new Response(null, { status: 302, headers });
 }
-function createVntezAuthHandler(config) {
+
+// src/modules/server/next-handler.ts
+function createAuthHandler(config) {
   const iamUrl = config.iamUrl || "https://vntez-iam.vercel.app";
   const basePath = (config.basePath || "/api/auth").replace(/\/+$/, "");
   const defaultRedirect = config.defaultRedirect || "/";
@@ -499,24 +506,20 @@ function createVntezAuthHandler(config) {
       { "Set-Cookie": clearCookie(sessionCookieName, secure) }
     );
   }
-  function resolveAction(request) {
-    const pathname = new URL(request.url).pathname.replace(/\/+$/, "");
-    if (pathname.startsWith(`${basePath}/`)) {
-      return pathname.slice(basePath.length + 1);
-    }
-    return pathname.split("/").pop() || "";
-  }
   async function GET(request) {
-    const action = resolveAction(request);
+    const action = resolveAction(request, basePath);
     if (action === "login") return handleLogin(request);
     if (action === "callback") return handleCallback(request);
     if (action === "me") return handleMe(request);
     return jsonResponse({ error: "Not found" }, 404);
   }
   async function POST(request) {
-    const action = resolveAction(request);
+    const action = resolveAction(request, basePath);
     if (action === "logout") return handleLogout(request);
-    if (action === "refresh") return handleMe(request);
+    if (action === "refresh") {
+      if (!isSameOrigin(request)) return jsonResponse({ error: "Forbidden origin" }, 403);
+      return handleMe(request);
+    }
     return jsonResponse({ error: "Not found" }, 404);
   }
   async function requireAuth(request) {
@@ -542,7 +545,9 @@ function createVntezAuthHandler(config) {
   }
   return { GET, POST, getSession, requireAuth, requirePermission, requireRole };
 }
+var createVntezAuthHandler = createAuthHandler;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  createAuthHandler,
   createVntezAuthHandler
 });

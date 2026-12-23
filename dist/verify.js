@@ -25,7 +25,7 @@ __export(verify_exports, {
 });
 module.exports = __toCommonJS(verify_exports);
 
-// src/jwt-verifier.ts
+// src/modules/verify/jwt-verifier.ts
 var VntezTokenVerificationError = class extends Error {
   constructor(message) {
     super(message);

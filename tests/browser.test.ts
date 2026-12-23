@@ -44,7 +44,34 @@ test('applications and concurrent state transactions are isolated; logout clears
   const first = await begin(a); await begin(a); await begin(b);
   location.search = `?code=code&state=${first}`; await a.handleCallback();
   expect(b.getToken()).toBeNull(); expect(sessionStorage.length).toBe(2);
-  a.signOut(); expect(a.getToken()).toBeNull(); expect(sessionStorage.length).toBe(1);
+  await a.signOut(); expect(a.getToken()).toBeNull(); expect(sessionStorage.length).toBe(1);
+  expect(new URL(location.href).pathname).toBe('/oauth/logout');
+});
+test('browser sign-out waits for refresh-token revocation before redirecting', async () => {
+  const auth = new AuthModule({ appId: 'a' });
+  await begin(auth);
+  let releaseRevoke!: () => void;
+  const revokeGate = new Promise<void>((resolve) => { releaseRevoke = resolve; });
+  let revokeStarted = false;
+  globalThis.fetch = async (input) => {
+    const path = new URL(input as string).pathname;
+    if (path === '/oauth/token') return Response.json({ access_token: 'token', refresh_token: 'refresh', token_type: 'Bearer', expires_in: 60 });
+    if (path === '/oauth/userinfo') return Response.json({ sub: 'user', email: 'u@test' });
+    if (path === '/oauth/revoke') {
+      revokeStarted = true;
+      await revokeGate;
+      return Response.json({ ok: true });
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  };
+  await auth.handleCallback();
+  location.href = '';
+  const signOut = auth.signOut();
+  await Promise.resolve();
+  expect(revokeStarted).toBe(true);
+  expect(location.href).toBe('');
+  releaseRevoke();
+  await signOut;
   expect(new URL(location.href).pathname).toBe('/oauth/logout');
 });
 test('unknown state, expired transaction and redirect mismatch fail closed', async () => {

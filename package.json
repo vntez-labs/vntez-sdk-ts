@@ -1,6 +1,6 @@
 {
   "name": "@vntez/sdk",
-  "version": "0.3.1",
+  "version": "0.5.0",
   "description": "Zero-dependency modular TypeScript SDK for VNTEZ Platform - OAuth2 PKCE, RBAC, batched analytics, R2 Upload, Remote Config, and offline JWT verification",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
@@ -25,6 +25,56 @@
       "require": {
         "types": "./dist/server.d.ts",
         "default": "./dist/server.js"
+      }
+    },
+    "./app": {
+      "import": {
+        "types": "./dist/app.d.mts",
+        "default": "./dist/app.mjs"
+      },
+      "require": {
+        "types": "./dist/app.d.ts",
+        "default": "./dist/app.js"
+      }
+    },
+    "./auth": {
+      "import": {
+        "types": "./dist/auth.d.mts",
+        "default": "./dist/auth.mjs"
+      },
+      "require": {
+        "types": "./dist/auth.d.ts",
+        "default": "./dist/auth.js"
+      }
+    },
+    "./analytics": {
+      "import": {
+        "types": "./dist/analytics.d.mts",
+        "default": "./dist/analytics.mjs"
+      },
+      "require": {
+        "types": "./dist/analytics.d.ts",
+        "default": "./dist/analytics.js"
+      }
+    },
+    "./config": {
+      "import": {
+        "types": "./dist/config.d.mts",
+        "default": "./dist/config.mjs"
+      },
+      "require": {
+        "types": "./dist/config.d.ts",
+        "default": "./dist/config.js"
+      }
+    },
+    "./upload": {
+      "import": {
+        "types": "./dist/upload.d.mts",
+        "default": "./dist/upload.mjs"
+      },
+      "require": {
+        "types": "./dist/upload.d.ts",
+        "default": "./dist/upload.js"
       }
     },
     "./next": {
@@ -59,7 +109,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsup src/index.ts src/server.ts src/next.ts src/verify.ts --format cjs,esm --dts --clean && tsup src/index.ts --format iife --global-name Vntez",
+    "build": "tsup src/index.ts src/server.ts src/next.ts src/verify.ts src/app.ts src/auth.ts src/analytics.ts src/config.ts src/upload.ts --format cjs,esm --dts --clean && tsup src/index.ts --format iife --global-name Vntez",
     "dev": "tsup src/index.ts --format cjs,esm --dts --watch",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",

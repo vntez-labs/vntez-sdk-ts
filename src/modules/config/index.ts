@@ -10,7 +10,7 @@ export class ConfigModule {
   }
 
   async get<T = Record<string, unknown>>(): Promise<RemoteConfigResponse<T>> {
-    const response = await fetch(`${this.iamUrl}/api/v1/apps/${this.appId}/config`, {
+    const response = await fetch(`${this.iamUrl}/api/v1/apps/${encodeURIComponent(this.appId)}/config`, {
       method: 'GET',
       headers: {
         'Accept': 'application/json',

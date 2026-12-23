@@ -1,11 +1,13 @@
 // Core SDK and backwards-compatible class name
-export { Vntez, VntezClient } from './client';
+export { Vntez, VntezClient } from './core/client';
 
 // Modules
 export { AuthModule } from './modules/auth';
 export { ConfigModule } from './modules/config';
 export { UploadModule } from './modules/upload';
 export { AnalyticsModule } from './modules/analytics';
+export { getConfig } from './config';
+export { getUpload } from './upload';
 
 // Types
 export * from './types';
@@ -22,14 +24,14 @@ export {
   getUserInfo,
   normalizeUserInfo,
   OAuthError,
-} from './oauth';
+} from './modules/auth/oauth';
 export type {
   OAuthConfig,
   PublicOAuthConfig,
   CodeExchange,
   OAuthUserInfo,
   OAuthPrompt,
-} from './oauth';
+} from './modules/auth/oauth';
 
 // Universal RBAC Permission Utilities
 export {
@@ -39,5 +41,5 @@ export {
   hasRole,
   hasAnyRole,
   isGlobalAdmin,
-} from './permissions';
-export type { PermissionSubject } from './permissions';
+} from './modules/auth/permissions';
+export type { PermissionSubject } from './modules/auth/permissions';

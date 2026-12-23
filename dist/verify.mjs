@@ -1,7 +1,7 @@
 import {
   VntezTokenVerificationError,
   createVntezJwtVerifier
-} from "./chunk-GB76C4DC.mjs";
+} from "./chunk-3D4LX4RC.mjs";
 export {
   VntezTokenVerificationError,
   createVntezJwtVerifier

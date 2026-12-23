@@ -1,12 +1,17 @@
+/** @deprecated Use VntezConfig, which accepts the canonical clientId option. */
 export interface VntezClientConfig {
   appId: string;
+  /** Canonical OAuth client identifier for new integrations. */
+  clientId?: string;
   iamUrl?: string;      // default: 'https://vntez-iam.vercel.app'
   uploadUrl?: string;   // default: 'https://upload.vntez.com'
   analytics?: VntezAnalyticsConfig;
 }
 
-/** Shared top-level SDK configuration. `appId` is required by auth/config/upload modules. */
+/** Shared top-level SDK configuration. `clientId` is canonical; `appId` remains supported for older clients. */
 export interface VntezConfig {
+  clientId?: string;
+  /** @deprecated Use clientId. Kept for 0.x compatibility. */
   appId?: string;
   iamUrl?: string;
   uploadUrl?: string;

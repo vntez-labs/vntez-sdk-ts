@@ -43,32 +43,31 @@ __export(server_exports, {
   unsealSession: () => unsealSession
 });
 module.exports = __toCommonJS(server_exports);
+
+// src/modules/server/index.ts
 var import_node_crypto2 = require("crypto");
 
-// src/utils/crypto.ts
+// src/modules/auth/pkce.ts
 function generateCodeVerifier(provider = globalThis.crypto) {
   const randomBytes2 = new Uint8Array(64);
   provider.getRandomValues(randomBytes2);
   return base64UrlEncode(randomBytes2);
 }
 async function generateCodeChallenge(codeVerifier, provider = globalThis.crypto) {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(codeVerifier);
-  const hashBuffer = await provider.subtle.digest("SHA-256", data);
-  const hashBytes = new Uint8Array(hashBuffer);
-  return base64UrlEncode(hashBytes);
+  const data = new TextEncoder().encode(codeVerifier);
+  const hash = await provider.subtle.digest("SHA-256", data);
+  return base64UrlEncode(new Uint8Array(hash));
 }
 function generateState(provider = globalThis.crypto) {
   const randomBytes2 = new Uint8Array(32);
   provider.getRandomValues(randomBytes2);
   return base64UrlEncode(randomBytes2);
 }
-function base64UrlEncode(buffer) {
-  const base64 = btoa(String.fromCharCode(...buffer));
-  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function base64UrlEncode(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// src/oauth.ts
+// src/modules/auth/oauth.ts
 var OAuthError = class extends Error {
   constructor(error, status = 400) {
     super(`OAuth operation failed: ${error}`);
@@ -208,7 +207,7 @@ function createLogoutUrl(config, options) {
   return url.href;
 }
 
-// src/permissions.ts
+// src/modules/auth/permissions.ts
 function matchesSinglePermission(granted, required) {
   if (granted === required || granted === "*:*" || granted === "*") return true;
   const gParts = granted.split(":");
@@ -252,7 +251,7 @@ function isGlobalAdmin(user) {
   return (user.app_id === null || user.app_id === void 0) && hasRole(user, "admin");
 }
 
-// src/session-crypto.ts
+// src/modules/server/session-crypto.ts
 var import_node_crypto = require("crypto");
 function deriveKey(secret, purpose) {
   if (!secret || secret.length < 16) {
@@ -315,7 +314,7 @@ function serializeCookie(name, value, options = {}) {
   return parts.join("; ");
 }
 
-// src/jwt-verifier.ts
+// src/modules/verify/jwt-verifier.ts
 var VntezTokenVerificationError = class extends Error {
   constructor(message) {
     super(message);
@@ -443,7 +442,7 @@ function createVntezJwtVerifier(config) {
   return { verify, verifyRequest };
 }
 
-// src/server.ts
+// src/modules/server/index.ts
 function buildServerAuthHeader(config) {
   if (typeof window !== "undefined") throw new Error("Server OAuth is unavailable in browsers");
   if (config.clientType !== "confidential") {

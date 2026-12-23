@@ -1,5 +1,5 @@
-import { generateCodeVerifier, generateCodeChallenge, generateState } from './utils/crypto';
-import type { TokenResponse, VntezUser } from './types';
+import { generateCodeVerifier, generateCodeChallenge, generateState } from './pkce';
+import type { TokenResponse, VntezUser } from '../../types';
 
 export { generateCodeVerifier, generateCodeChallenge, generateState };
 export interface OAuthConfig { clientId: string; iamUrl: string }

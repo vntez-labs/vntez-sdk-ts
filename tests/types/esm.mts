@@ -1,9 +1,22 @@
 import { VntezClient, type VntezUser, exchangeCode } from '../../dist/index.mjs';
+import { initializeApp, getApps } from '../../dist/app.mjs';
+import { getAuth } from '../../dist/auth.mjs';
+import { getAnalytics } from '../../dist/analytics.mjs';
+import { getConfig } from '../../dist/config.mjs';
+import { getUpload } from '../../dist/upload.mjs';
 import { exchangeCode as serverExchange, type ServerOAuthConfig } from '../../dist/server.mjs';
 const config: ServerOAuthConfig = { clientType: 'confidential', clientId: 'app', iamUrl: 'https://issuer.test', clientSecret: 'fixture' };
 serverExchange(config, { code: 'code', codeVerifier: 'a'.repeat(43), redirectUri: 'https://app.test/callback' });
 // @ts-expect-error Confidential clients cannot use browser exchange.
 exchangeCode(config, { code: 'code', codeVerifier: 'a'.repeat(43), redirectUri: 'https://app.test/callback' });
 const client = new VntezClient({ appId: 'ani-vfx' });
+const modularApp = initializeApp({ clientId: 'ani-vfx', analytics: { endpoint: 'https://analytics.test', projectKey: 'public-test-key' } }, 'type-test');
+getAuth(modularApp).getToken();
+getAnalytics(modularApp).page('/type-test');
+const remoteConfig: Promise<{ enabled: boolean; config: { title?: string } }> = getConfig(modularApp).get<{ title?: string }>();
+const fileInfo = getUpload(modularApp).getInfo('file-key');
+void remoteConfig;
+void fileInfo;
+getApps();
 const legacy: Promise<{ accessToken: string; user: VntezUser }> = client.auth.handleCallback('https://app.test/callback');
 void legacy;

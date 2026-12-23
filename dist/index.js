@@ -31,6 +31,8 @@ __export(index_exports, {
   createLogoutUrl: () => createLogoutUrl,
   createPkce: () => createPkce,
   exchangeCode: () => exchangeCode,
+  getConfig: () => getConfig,
+  getUpload: () => getUpload,
   getUserInfo: () => getUserInfo,
   hasAllPermissions: () => hasAllPermissions,
   hasAnyPermission: () => hasAnyPermission,
@@ -44,28 +46,317 @@ __export(index_exports, {
 });
 module.exports = __toCommonJS(index_exports);
 
-// src/utils/crypto.ts
-function generateCodeVerifier(provider = globalThis.crypto) {
-  const randomBytes = new Uint8Array(64);
-  provider.getRandomValues(randomBytes);
-  return base64UrlEncode(randomBytes);
+// src/app.ts
+var DEFAULT_APP_NAME = "[DEFAULT]";
+var VntezApp = class {
+  options;
+  modules = /* @__PURE__ */ new Map();
+  constructor(config = {}) {
+    this.options = copyConfig(config);
+  }
+  /** @internal Configure a legacy zero-argument Vntez instance before use. */
+  configure(config) {
+    if (this.modules.size) throw new Error("Vntez must be configured before accessing a module");
+    this.options = copyConfig({ ...this.options, ...config });
+    return this;
+  }
+  /** @internal Cache each capability once per app instance. */
+  _getModule(name, create) {
+    if (this.modules.has(name)) return this.modules.get(name);
+    const module2 = create();
+    this.modules.set(name, module2);
+    return module2;
+  }
+  /** @internal Read app options from modular capability factories. */
+  _getConfig() {
+    return this.options;
+  }
+  /** @internal Resolve the canonical and legacy config names in one place. */
+  _requireClientId(module2) {
+    const clientId = this.options.clientId ?? this.options.appId;
+    if (!clientId?.trim()) throw new Error(`Vntez ${module2} module requires clientId`);
+    return clientId.trim();
+  }
+};
+var apps = /* @__PURE__ */ new Map();
+function copyConfig(config) {
+  return { ...config, ...config.analytics ? { analytics: { ...config.analytics } } : {} };
 }
-async function generateCodeChallenge(codeVerifier, provider = globalThis.crypto) {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(codeVerifier);
-  const hashBuffer = await provider.subtle.digest("SHA-256", data);
-  const hashBytes = new Uint8Array(hashBuffer);
-  return base64UrlEncode(hashBytes);
+function getApp(name = DEFAULT_APP_NAME) {
+  const app = apps.get(name.trim())?.instance;
+  if (!app) throw new Error(`VNTEZ app "${name}" has not been initialized`);
+  return app;
 }
-function generateState(provider = globalThis.crypto) {
-  const randomBytes = new Uint8Array(32);
-  provider.getRandomValues(randomBytes);
-  return base64UrlEncode(randomBytes);
+
+// src/modules/analytics/config.ts
+var DEFAULTS = {
+  flushAt: 20,
+  flushIntervalMs: 5e3,
+  maxQueueSize: 500,
+  maxBatchBytes: 48e3
+};
+function finiteNumber(value, fallback) {
+  return value !== void 0 && Number.isFinite(value) ? value : fallback;
 }
-function base64UrlEncode(buffer) {
-  const base64 = btoa(String.fromCharCode(...buffer));
-  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function resolveAnalyticsConfig(options) {
+  const projectKey = options.projectKey?.trim();
+  const endpoint2 = options.endpoint?.trim();
+  if (!projectKey) throw new Error("Analytics requires projectKey");
+  if (!endpoint2) throw new Error("Analytics requires endpoint");
+  return {
+    projectKey,
+    endpoint: endpoint2.replace(/\/+$/, ""),
+    flushAt: Math.max(1, Math.floor(finiteNumber(options.flushAt, DEFAULTS.flushAt))),
+    flushIntervalMs: Math.max(1e3, finiteNumber(options.flushIntervalMs, DEFAULTS.flushIntervalMs)),
+    maxQueueSize: Math.max(1, Math.floor(finiteNumber(options.maxQueueSize, DEFAULTS.maxQueueSize))),
+    maxBatchBytes: Math.max(1024, finiteNumber(options.maxBatchBytes, DEFAULTS.maxBatchBytes))
+  };
 }
+
+// src/modules/analytics/id.ts
+function createId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
+  else for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+  bytes[6] = bytes[6] & 15 | 64;
+  bytes[8] = bytes[8] & 63 | 128;
+  const hex = [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+function normalizePath(path) {
+  const raw = path ?? (typeof window === "undefined" ? void 0 : window.location.pathname);
+  if (!raw) return null;
+  try {
+    const origin = typeof window === "undefined" ? "https://vntez.invalid" : window.location.origin;
+    const parsed = new URL(raw, origin);
+    return parsed.pathname.slice(0, 2048) || "/";
+  } catch {
+    return null;
+  }
+}
+function utf8ByteLength(value) {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+// src/modules/analytics/event.ts
+var EVENT_NAME = /^[a-zA-Z][a-zA-Z0-9_.:-]{0,99}$/;
+function isValidEventName(name) {
+  return EVENT_NAME.test(name);
+}
+function createEvent(input) {
+  return {
+    id: createId(),
+    visitor_id: input.visitorId,
+    session_id: input.sessionId,
+    event_name: input.eventName,
+    occurred_at: (/* @__PURE__ */ new Date()).toISOString(),
+    sequence: input.sequence,
+    path: input.path,
+    properties: input.properties
+  };
+}
+
+// src/modules/analytics/identity.ts
+var SESSION_IDLE_MS = 30 * 60 * 1e3;
+var AnalyticsIdentity = class {
+  visitorId;
+  storageKey;
+  constructor(projectKey) {
+    this.storageKey = `vntez:analytics:${encodeURIComponent(projectKey)}`;
+    this.visitorId = this.readOrCreateId("localStorage", `${this.storageKey}:visitor`);
+  }
+  getSessionId() {
+    const key = `${this.storageKey}:session`;
+    const now = Date.now();
+    try {
+      const storage = typeof window === "undefined" ? void 0 : window.sessionStorage;
+      const current = storage?.getItem(key);
+      const parsed = current ? JSON.parse(current) : null;
+      if (parsed?.id && now - parsed.lastActivityAt < SESSION_IDLE_MS) {
+        storage?.setItem(key, JSON.stringify({ ...parsed, lastActivityAt: now }));
+        return parsed.id;
+      }
+      const session = { id: createId(), lastActivityAt: now };
+      storage?.setItem(key, JSON.stringify(session));
+      return session.id;
+    } catch {
+      return createId();
+    }
+  }
+  readOrCreateId(storageName, key) {
+    try {
+      const storage = typeof window === "undefined" ? void 0 : window[storageName];
+      const current = storage?.getItem(key);
+      if (current) return current;
+      const next = createId();
+      storage?.setItem(key, next);
+      return next;
+    } catch {
+      return createId();
+    }
+  }
+};
+
+// src/modules/analytics/transport.ts
+function createBatchBody(config, events) {
+  return JSON.stringify({ project_key: config.projectKey, events });
+}
+async function sendBatch(config, events) {
+  const response = await fetch(`${config.endpoint}/v1/collect/batch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: createBatchBody(config, events),
+    credentials: "omit",
+    redirect: "error"
+  });
+  if (!response.ok) throw new Error("Analytics batch rejected");
+}
+function sendBeacon(config, events) {
+  if (typeof navigator === "undefined" || !navigator.sendBeacon) return false;
+  const body = new Blob([createBatchBody(config, events)], { type: "application/json" });
+  return navigator.sendBeacon(`${config.endpoint}/v1/collect/batch`, body);
+}
+
+// src/modules/analytics/index.ts
+var AnalyticsModule = class {
+  config;
+  identity;
+  queue = [];
+  sequence = 0;
+  disabled = false;
+  inFlight = null;
+  timer = null;
+  retryTimer = null;
+  retryDelay = 1e3;
+  onPageHide = () => this.sendPendingBeacon();
+  constructor(options) {
+    this.config = resolveAnalyticsConfig(options);
+    this.identity = new AnalyticsIdentity(this.config.projectKey);
+    if (typeof window !== "undefined") {
+      this.timer = setInterval(() => {
+        void this.flush();
+      }, this.config.flushIntervalMs);
+      window.addEventListener("pagehide", this.onPageHide);
+    }
+  }
+  /** Enqueue an explicitly named event. No clicks, forms, or DOM are captured automatically. */
+  track(eventName, properties = {}) {
+    return this.enqueue(eventName, properties);
+  }
+  /** Record a page view explicitly, typically from the framework's route-change hook. */
+  page(path, properties = {}) {
+    const normalizedPath = normalizePath(path);
+    if (!normalizedPath) return null;
+    return this.enqueue("page_view", properties, normalizedPath);
+  }
+  /** Send queued events. Failed batches remain queued and retry with bounded backoff. */
+  flush() {
+    if (this.disabled || this.queue.length === 0) return Promise.resolve(true);
+    if (this.inFlight) return this.inFlight;
+    const batch = this.createBatch();
+    if (!batch.length) return Promise.resolve(false);
+    const request = this.sendCurrentBatch(batch);
+    this.inFlight = request;
+    return request.finally(() => {
+      if (this.inFlight === request) this.inFlight = null;
+    }).then((sent) => {
+      if (sent && !this.disabled && this.queue.length >= this.config.flushAt) void this.flush();
+      return sent;
+    });
+  }
+  /** Stop collection and discard pending events, useful when consent is withdrawn. */
+  optOut() {
+    this.disabled = true;
+    this.queue.length = 0;
+  }
+  /** Resume collection after the host app has obtained consent. */
+  optIn() {
+    this.disabled = false;
+  }
+  /** Remove listeners and timers. Optionally flush before disposing. */
+  async close(flush = true) {
+    if (flush) await this.flush();
+    if (this.timer) clearInterval(this.timer);
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (typeof window !== "undefined") window.removeEventListener("pagehide", this.onPageHide);
+    this.timer = null;
+    this.retryTimer = null;
+  }
+  enqueue(eventName, properties, path = normalizePath()) {
+    if (this.disabled) return null;
+    if (!isValidEventName(eventName)) throw new Error("Invalid analytics event name");
+    if (!properties || Array.isArray(properties) || typeof properties !== "object") {
+      throw new Error("Analytics properties must be an object");
+    }
+    const event = createEvent({
+      visitorId: this.identity.visitorId,
+      sessionId: this.identity.getSessionId(),
+      eventName,
+      sequence: ++this.sequence,
+      path,
+      properties
+    });
+    if (utf8ByteLength(JSON.stringify(event)) > this.config.maxBatchBytes - 256) return null;
+    if (this.queue.length >= this.config.maxQueueSize) return null;
+    this.queue.push(event);
+    if (this.queue.length >= this.config.flushAt) void this.flush();
+    return event.id;
+  }
+  createBatch() {
+    const result = [];
+    for (const event of this.queue) {
+      if (result.length >= this.config.flushAt) break;
+      const candidate = [...result, event];
+      const body = createBatchBody(this.config, candidate);
+      if (utf8ByteLength(body) > this.config.maxBatchBytes) break;
+      result.push(event);
+    }
+    return result;
+  }
+  async sendCurrentBatch(events) {
+    try {
+      await sendBatch(this.config, events);
+      this.removeBatch(events);
+      this.retryDelay = 1e3;
+      return true;
+    } catch {
+      this.scheduleRetry();
+      return false;
+    }
+  }
+  sendPendingBeacon() {
+    if (this.disabled || this.queue.length === 0) return;
+    const events = this.createBatch();
+    if (events.length && sendBeacon(this.config, events)) this.removeBatch(events);
+  }
+  removeBatch(events) {
+    const ids = new Set(events.map((event) => event.id));
+    for (let index = this.queue.length - 1; index >= 0; index -= 1) {
+      if (ids.has(this.queue[index].id)) this.queue.splice(index, 1);
+    }
+  }
+  scheduleRetry() {
+    if (this.retryTimer || typeof window === "undefined") return;
+    const delay = this.retryDelay;
+    this.retryDelay = Math.min(this.retryDelay * 2, 3e4);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.flush();
+    }, delay);
+  }
+};
+
+// src/analytics.ts
+function getAnalytics(app = getApp()) {
+  return app._getModule("analytics", () => {
+    const config = app._getConfig().analytics;
+    if (!config) throw new Error("Vntez analytics is not configured");
+    return new AnalyticsModule(config);
+  });
+}
+
+// src/core/browser-storage.ts
 var BrowserStorage = class {
   storage;
   constructor(type = "session") {
@@ -84,12 +375,14 @@ var BrowserStorage = class {
     this.storage.removeItem(key);
   }
   keys() {
-    return Array.from({ length: this.storage.length }, (_, i) => this.storage.key(i)).filter((key) => key !== null);
+    return Array.from({ length: this.storage.length }, (_, index) => this.storage.key(index)).filter((key) => key !== null);
   }
   clear() {
     this.storage.clear();
   }
 };
+
+// src/core/safe-json.ts
 function safeJsonParse(json) {
   if (!json) return null;
   try {
@@ -99,7 +392,27 @@ function safeJsonParse(json) {
   }
 }
 
-// src/oauth.ts
+// src/modules/auth/pkce.ts
+function generateCodeVerifier(provider = globalThis.crypto) {
+  const randomBytes = new Uint8Array(64);
+  provider.getRandomValues(randomBytes);
+  return base64UrlEncode(randomBytes);
+}
+async function generateCodeChallenge(codeVerifier, provider = globalThis.crypto) {
+  const data = new TextEncoder().encode(codeVerifier);
+  const hash = await provider.subtle.digest("SHA-256", data);
+  return base64UrlEncode(new Uint8Array(hash));
+}
+function generateState(provider = globalThis.crypto) {
+  const randomBytes = new Uint8Array(32);
+  provider.getRandomValues(randomBytes);
+  return base64UrlEncode(randomBytes);
+}
+function base64UrlEncode(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+// src/modules/auth/oauth.ts
 var OAuthError = class extends Error {
   constructor(error, status = 400) {
     super(`OAuth operation failed: ${error}`);
@@ -259,7 +572,7 @@ function createLogoutUrl(config, options) {
   return url.href;
 }
 
-// src/permissions.ts
+// src/modules/auth/permissions.ts
 function matchesSinglePermission(granted, required) {
   if (granted === required || granted === "*:*" || granted === "*") return true;
   const gParts = granted.split(":");
@@ -373,12 +686,15 @@ var AuthModule = class {
     }));
     return { accessToken: token.access_token, refreshToken: nextRefresh, user };
   }
-  signOut(redirectUrl) {
+  async signOut(redirectUrl) {
     const raw = safeJsonParse(this.localStorage.getItem(this.prefix + "session"));
     this.localStorage.removeItem(this.prefix + "session");
     for (const key of this.sessionStorage.keys()) if (key.startsWith(this.prefix + "transaction:")) this.sessionStorage.removeItem(key);
     if (raw?.refreshToken) {
-      void revokeToken(this.config, raw.refreshToken);
+      try {
+        await revokeToken(this.config, raw.refreshToken);
+      } catch {
+      }
     }
     if (typeof window !== "undefined") window.location.href = createLogoutUrl(this.config, {
       endpoint: "/oauth/logout",
@@ -437,217 +753,13 @@ var AuthModule = class {
   }
 };
 
-// src/modules/analytics/index.ts
-var SESSION_IDLE_MS = 30 * 60 * 1e3;
-var EVENT_NAME = /^[a-zA-Z][a-zA-Z0-9_.:-]{0,99}$/;
-function makeId() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  const bytes = new Uint8Array(16);
-  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
-  else for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
-  bytes[6] = bytes[6] & 15 | 64;
-  bytes[8] = bytes[8] & 63 | 128;
-  const hex = [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+// src/auth.ts
+function getAuth(app = getApp()) {
+  return app._getModule("auth", () => new AuthModule({
+    appId: app._requireClientId("auth"),
+    iamUrl: app._getConfig().iamUrl
+  }));
 }
-function normalizePath(path) {
-  const raw = path ?? (typeof window === "undefined" ? void 0 : window.location.pathname);
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw, typeof window === "undefined" ? "https://vntez.invalid" : window.location.origin);
-    return parsed.pathname.slice(0, 2048) || "/";
-  } catch {
-    return null;
-  }
-}
-function byteLength(value) {
-  return new TextEncoder().encode(value).byteLength;
-}
-var AnalyticsModule = class {
-  config;
-  queue = [];
-  visitorId;
-  storageKey;
-  sequence = 0;
-  disabled = false;
-  inFlight = null;
-  timer = null;
-  retryTimer = null;
-  retryDelay = 1e3;
-  onPageHide = () => this.sendBeacon();
-  constructor(options) {
-    if (!options.projectKey?.trim()) throw new Error("Analytics requires projectKey");
-    if (!options.endpoint?.trim()) throw new Error("Analytics requires endpoint");
-    this.config = {
-      ...options,
-      projectKey: options.projectKey.trim(),
-      endpoint: options.endpoint.replace(/\/+$/, ""),
-      flushAt: Math.max(1, Math.floor(options.flushAt ?? 20)),
-      flushIntervalMs: Math.max(1e3, options.flushIntervalMs ?? 5e3),
-      maxQueueSize: Math.max(1, Math.floor(options.maxQueueSize ?? 500)),
-      maxBatchBytes: Math.max(1024, options.maxBatchBytes ?? 48e3)
-    };
-    this.storageKey = `vntez:analytics:${encodeURIComponent(this.config.projectKey)}`;
-    this.visitorId = this.readOrCreateVisitorId();
-    if (typeof window !== "undefined") {
-      this.timer = setInterval(() => {
-        void this.flush();
-      }, this.config.flushIntervalMs);
-      window.addEventListener("pagehide", this.onPageHide);
-    }
-  }
-  /** Enqueue an explicitly named event. No clicks, forms, or DOM are captured automatically. */
-  track(eventName, properties = {}) {
-    return this.enqueue(eventName, properties);
-  }
-  enqueue(eventName, properties, path = normalizePath()) {
-    if (this.disabled) return null;
-    if (!EVENT_NAME.test(eventName)) throw new Error("Invalid analytics event name");
-    if (!properties || Array.isArray(properties) || typeof properties !== "object") {
-      throw new Error("Analytics properties must be an object");
-    }
-    const id = makeId();
-    const event = {
-      id,
-      visitor_id: this.visitorId,
-      session_id: this.readOrCreateSessionId(),
-      event_name: eventName,
-      occurred_at: (/* @__PURE__ */ new Date()).toISOString(),
-      sequence: ++this.sequence,
-      path,
-      properties
-    };
-    if (byteLength(JSON.stringify(event)) > this.config.maxBatchBytes - 256) return null;
-    if (this.queue.length >= this.config.maxQueueSize) return null;
-    this.queue.push(event);
-    if (this.queue.length >= this.config.flushAt) void this.flush();
-    return id;
-  }
-  /** Record a page view explicitly, typically from the framework's route-change hook. */
-  page(path, properties = {}) {
-    const normalized = normalizePath(path);
-    if (!normalized) return null;
-    return this.enqueue("page_view", properties, normalized);
-  }
-  /** Send queued events. Failed batches remain queued and retry with bounded backoff. */
-  flush() {
-    if (this.disabled || this.queue.length === 0) return Promise.resolve(true);
-    if (this.inFlight) return this.inFlight;
-    const batch = this.createBatch();
-    if (!batch.length) return Promise.resolve(false);
-    this.inFlight = this.sendBatch(batch).finally(() => {
-      this.inFlight = null;
-    });
-    return this.inFlight;
-  }
-  /** Stop collection and discard pending events, useful when consent is withdrawn. */
-  optOut() {
-    this.disabled = true;
-    this.queue.length = 0;
-  }
-  /** Resume collection after the host app has obtained consent. */
-  optIn() {
-    this.disabled = false;
-  }
-  /** Remove listeners and timers. Optionally flush before disposing. */
-  async close(flush = true) {
-    if (flush) await this.flush();
-    if (this.timer) clearInterval(this.timer);
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    if (typeof window !== "undefined") window.removeEventListener("pagehide", this.onPageHide);
-    this.timer = null;
-    this.retryTimer = null;
-  }
-  createBatch() {
-    const result = [];
-    const max = this.config.flushAt;
-    for (const event of this.queue) {
-      if (result.length >= max) break;
-      const candidate = [...result, event];
-      const body = this.createBody(candidate);
-      if (byteLength(body) > this.config.maxBatchBytes) break;
-      result.push(event);
-    }
-    return result;
-  }
-  createBody(events) {
-    return JSON.stringify({ project_key: this.config.projectKey, events });
-  }
-  async sendBatch(events) {
-    try {
-      const response = await fetch(`${this.config.endpoint}/v1/collect/batch`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: this.createBody(events),
-        credentials: "omit",
-        redirect: "error"
-      });
-      if (!response.ok) throw new Error("Analytics batch rejected");
-      this.removeBatch(events);
-      this.retryDelay = 1e3;
-      if (this.queue.length >= this.config.flushAt) void this.flush();
-      return true;
-    } catch {
-      this.scheduleRetry();
-      return false;
-    }
-  }
-  sendBeacon() {
-    if (this.disabled || this.queue.length === 0 || typeof navigator === "undefined" || !navigator.sendBeacon) return;
-    const events = this.createBatch();
-    if (!events.length) return;
-    const body = new Blob([this.createBody(events)], { type: "application/json" });
-    if (navigator.sendBeacon(`${this.config.endpoint}/v1/collect/batch`, body)) this.removeBatch(events);
-  }
-  removeBatch(events) {
-    const ids = new Set(events.map((event) => event.id));
-    for (let index = this.queue.length - 1; index >= 0; index -= 1) {
-      if (ids.has(this.queue[index].id)) this.queue.splice(index, 1);
-    }
-  }
-  scheduleRetry() {
-    if (this.retryTimer || typeof window === "undefined") return;
-    const delay = this.retryDelay;
-    this.retryDelay = Math.min(this.retryDelay * 2, 3e4);
-    this.retryTimer = setTimeout(() => {
-      this.retryTimer = null;
-      void this.flush();
-    }, delay);
-  }
-  readOrCreateVisitorId() {
-    return this.readOrCreateId("localStorage", `${this.storageKey}:visitor`);
-  }
-  readOrCreateSessionId() {
-    const key = `${this.storageKey}:session`;
-    const now = Date.now();
-    try {
-      const storage = typeof window === "undefined" ? void 0 : window.sessionStorage;
-      const current = storage?.getItem(key);
-      const parsed = current ? JSON.parse(current) : null;
-      if (parsed?.id && now - parsed.lastActivityAt < SESSION_IDLE_MS) {
-        storage?.setItem(key, JSON.stringify({ ...parsed, lastActivityAt: now }));
-        return parsed.id;
-      }
-      const session = { id: makeId(), lastActivityAt: now };
-      storage?.setItem(key, JSON.stringify(session));
-      return session.id;
-    } catch {
-      return makeId();
-    }
-  }
-  readOrCreateId(storageName, key) {
-    try {
-      const storage = typeof window === "undefined" ? void 0 : window[storageName];
-      const current = storage?.getItem(key);
-      if (current) return current;
-      const next = makeId();
-      storage?.setItem(key, next);
-      return next;
-    } catch {
-      return makeId();
-    }
-  }
-};
 
 // src/modules/config/index.ts
 var ConfigModule = class {
@@ -658,7 +770,7 @@ var ConfigModule = class {
     this.iamUrl = config.iamUrl || "https://vntez-iam.vercel.app";
   }
   async get() {
-    const response = await fetch(`${this.iamUrl}/api/v1/apps/${this.appId}/config`, {
+    const response = await fetch(`${this.iamUrl}/api/v1/apps/${encodeURIComponent(this.appId)}/config`, {
       method: "GET",
       headers: {
         "Accept": "application/json"
@@ -671,6 +783,14 @@ var ConfigModule = class {
     return response.json();
   }
 };
+
+// src/config.ts
+function getConfig(app = getApp()) {
+  return app._getModule("config", () => new ConfigModule({
+    appId: app._requireClientId("config"),
+    iamUrl: app._getConfig().iamUrl
+  }));
+}
 
 // src/modules/upload/index.ts
 var UploadModule = class {
@@ -809,49 +929,28 @@ var UploadModule = class {
   }
 };
 
-// src/client.ts
-var Vntez = class {
-  options;
-  authModule;
-  configModule;
-  uploadModule;
-  analyticsModule;
-  constructor(config = {}) {
-    this.options = { ...config };
-  }
-  /** Configure a zero-argument instance before first accessing its modules. */
-  configure(config) {
-    if (this.authModule || this.configModule || this.uploadModule || this.analyticsModule) {
-      throw new Error("Vntez must be configured before accessing a module");
-    }
-    this.options = { ...this.options, ...config };
-    return this;
-  }
+// src/upload.ts
+function getUpload(app = getApp()) {
+  app._requireClientId("upload");
+  return app._getModule("upload", () => new UploadModule({
+    uploadUrl: app._getConfig().uploadUrl,
+    getAuthToken: () => getAuth(app).getToken()
+  }));
+}
+
+// src/core/client.ts
+var Vntez = class extends VntezApp {
   get auth() {
-    return this.authModule ??= this.createAuth();
-  }
-  get config() {
-    const appId = this.requireAppId("config");
-    return this.configModule ??= new ConfigModule({ appId, iamUrl: this.options.iamUrl });
-  }
-  get upload() {
-    this.requireAppId("upload");
-    return this.uploadModule ??= new UploadModule({
-      uploadUrl: this.options.uploadUrl,
-      getAuthToken: () => this.auth.getToken()
-    });
+    return getAuth(this);
   }
   get analytics() {
-    const config = this.options.analytics;
-    if (!config) throw new Error("Vntez analytics is not configured");
-    return this.analyticsModule ??= new AnalyticsModule(config);
+    return getAnalytics(this);
   }
-  createAuth() {
-    return new AuthModule({ appId: this.requireAppId("auth"), iamUrl: this.options.iamUrl });
+  get config() {
+    return getConfig(this);
   }
-  requireAppId(module2) {
-    if (!this.options.appId?.trim()) throw new Error(`Vntez ${module2} module requires appId`);
-    return this.options.appId.trim();
+  get upload() {
+    return getUpload(this);
   }
 };
 // Annotate the CommonJS export names for ESM import in node:
@@ -867,6 +966,8 @@ var Vntez = class {
   createLogoutUrl,
   createPkce,
   exchangeCode,
+  getConfig,
+  getUpload,
   getUserInfo,
   hasAllPermissions,
   hasAnyPermission,

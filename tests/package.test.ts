@@ -13,6 +13,16 @@ test('Node CJS and ESM server entrypoints run PKCE without browser globals', () 
     expect(result.status).toBe(0); expect(result.stdout.trim()).toBe('43');
   }
 });
+test('Remote Config and Upload modular subpaths load and cache by app', () => {
+  const code = `import { initializeApp } from '@vntez/sdk/app';
+import { getConfig } from '@vntez/sdk/config';
+import { getUpload } from '@vntez/sdk/upload';
+const app = initializeApp({ clientId: 'subpath-test' }, 'subpath-test');
+console.log(getConfig(app) === getConfig(app), getUpload(app) === getUpload(app));`;
+  const result = spawnSync('node', ['--input-type=module', '-e', code], { cwd, encoding: 'utf8' });
+  expect(result.status).toBe(0);
+  expect(result.stdout.trim()).toBe('true true');
+});
 test('public browser bundles have no confidential authentication code', async () => {
   const result = await build({ stdin: { contents: "export { createPkce, VntezClient } from '@vntez/sdk'", resolveDir: cwd }, bundle: true, platform: 'browser', write: false });
   const text = result.outputFiles[0].text;

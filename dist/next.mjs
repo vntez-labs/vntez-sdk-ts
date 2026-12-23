@@ -7,7 +7,8 @@ import {
   sealSession,
   serializeCookie,
   unsealSession
-} from "./chunk-RORVOQL5.mjs";
+} from "./chunk-D6CMZINM.mjs";
+import "./chunk-3D4LX4RC.mjs";
 import {
   createAuthorizationUrl,
   createLogoutUrl,
@@ -15,11 +16,12 @@ import {
   hasPermission,
   hasRole,
   normalizeUserInfo
-} from "./chunk-YSM74BRM.mjs";
-import "./chunk-GB76C4DC.mjs";
+} from "./chunk-FMIWDCSN.mjs";
 
-// src/next.ts
+// src/modules/server/next-handler.ts
 import { timingSafeEqual } from "crypto";
+
+// src/modules/server/next-shared.ts
 var TX_MAX_AGE = 300;
 var SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 var REFRESH_BUFFER_MS = 60 * 1e3;
@@ -36,6 +38,11 @@ function isSameOrigin(request) {
     return false;
   }
 }
+function resolveAction(request, basePath) {
+  const pathname = new URL(request.url).pathname.replace(/\/+$/, "");
+  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length + 1);
+  return pathname.split("/").pop() || "";
+}
 function jsonResponse(body, status = 200, extraHeaders) {
   return new Response(JSON.stringify(body), {
     status,
@@ -47,7 +54,9 @@ function redirectResponse(location, setCookie) {
   if (setCookie) headers.append("Set-Cookie", setCookie);
   return new Response(null, { status: 302, headers });
 }
-function createVntezAuthHandler(config) {
+
+// src/modules/server/next-handler.ts
+function createAuthHandler(config) {
   const iamUrl = config.iamUrl || "https://vntez-iam.vercel.app";
   const basePath = (config.basePath || "/api/auth").replace(/\/+$/, "");
   const defaultRedirect = config.defaultRedirect || "/";
@@ -207,24 +216,20 @@ function createVntezAuthHandler(config) {
       { "Set-Cookie": clearCookie(sessionCookieName, secure) }
     );
   }
-  function resolveAction(request) {
-    const pathname = new URL(request.url).pathname.replace(/\/+$/, "");
-    if (pathname.startsWith(`${basePath}/`)) {
-      return pathname.slice(basePath.length + 1);
-    }
-    return pathname.split("/").pop() || "";
-  }
   async function GET(request) {
-    const action = resolveAction(request);
+    const action = resolveAction(request, basePath);
     if (action === "login") return handleLogin(request);
     if (action === "callback") return handleCallback(request);
     if (action === "me") return handleMe(request);
     return jsonResponse({ error: "Not found" }, 404);
   }
   async function POST(request) {
-    const action = resolveAction(request);
+    const action = resolveAction(request, basePath);
     if (action === "logout") return handleLogout(request);
-    if (action === "refresh") return handleMe(request);
+    if (action === "refresh") {
+      if (!isSameOrigin(request)) return jsonResponse({ error: "Forbidden origin" }, 403);
+      return handleMe(request);
+    }
     return jsonResponse({ error: "Not found" }, 404);
   }
   async function requireAuth(request) {
@@ -250,6 +255,8 @@ function createVntezAuthHandler(config) {
   }
   return { GET, POST, getSession, requireAuth, requirePermission, requireRole };
 }
+var createVntezAuthHandler = createAuthHandler;
 export {
+  createAuthHandler,
   createVntezAuthHandler
 };

@@ -1,6 +1,7 @@
 import { TokenResponse } from './index.js';
-import { P as PublicOAuthConfig, C as CodeExchange } from './permissions-vVVdvSmb.js';
-export { O as OAuthConfig, a as OAuthError, b as OAuthPrompt, c as OAuthUserInfo, d as PermissionSubject, e as createAuthorizationUrl, f as createLogoutUrl, g as getUserInfo, h as hasAllPermissions, i as hasAnyPermission, j as hasAnyRole, k as hasPermission, l as hasRole, m as isGlobalAdmin, n as normalizeUserInfo } from './permissions-vVVdvSmb.js';
+import { P as PublicOAuthConfig, C as CodeExchange } from './oauth-ed0wZDun.js';
+export { O as OAuthConfig, a as OAuthError, b as OAuthPrompt, c as OAuthUserInfo, d as createAuthorizationUrl, e as createLogoutUrl, h as getUserInfo, n as normalizeUserInfo } from './oauth-ed0wZDun.js';
+export { P as PermissionSubject, h as hasAllPermissions, a as hasAnyPermission, b as hasAnyRole, c as hasPermission, d as hasRole, i as isGlobalAdmin } from './permissions-DA2ZKoNJ.js';
 export { VntezAccessTokenClaims, VntezJwks, VntezJwtVerifierConfig, VntezTokenVerificationError, createVntezJwtVerifier } from './verify.js';
 
 declare function sealSession(payload: unknown, secret: string, purpose: string): string;

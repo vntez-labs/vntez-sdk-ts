@@ -1,4 +1,4 @@
-import type { VntezUser } from './types';
+import type { VntezUser } from '../../types';
 
 export type PermissionSubject = Pick<VntezUser, 'roles' | 'permissions'> & {
   role?: string;

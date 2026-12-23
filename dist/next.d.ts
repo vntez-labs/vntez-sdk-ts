@@ -20,7 +20,8 @@ interface ResolvedSession {
     refreshed: boolean;
     setCookieHeader?: string;
 }
-declare function createVntezAuthHandler(config: VntezAuthHandlerConfig): {
+
+declare function createAuthHandler(config: VntezAuthHandlerConfig): {
     GET: (request: Request) => Promise<Response>;
     POST: (request: Request) => Promise<Response>;
     getSession: (request: Request) => Promise<ResolvedSession | null>;
@@ -72,6 +73,8 @@ declare function createVntezAuthHandler(config: VntezAuthHandlerConfig): {
         error: string;
     }>;
 };
+/** @deprecated Use createAuthHandler. Kept as a compatibility alias. */
+declare const createVntezAuthHandler: typeof createAuthHandler;
 
-export { createVntezAuthHandler };
+export { createAuthHandler, createVntezAuthHandler };
 export type { ResolvedSession, VntezAuthHandlerConfig };

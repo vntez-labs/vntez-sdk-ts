@@ -5,8 +5,8 @@ import {
   hasPermission,
   hasRole,
   isGlobalAdmin,
-} from '../src/permissions';
-import { sealSession, unsealSession } from '../src/session-crypto';
+} from '../src/modules/auth/permissions';
+import { sealSession, unsealSession } from '../src/modules/server/session-crypto';
 import { createVntezAuthHandler } from '../src/next';
 
 const originalFetch = globalThis.fetch;
@@ -129,6 +129,16 @@ describe('@vntez/sdk/next catch-all auth handler', () => {
     const setCookies = cbRes.headers.getSetCookie();
     const sessionCookie = setCookies.find((c) => c.startsWith('vntez_session='))!.split(';')[0]!;
     expect(sessionCookie).toBeTruthy();
+
+    const callsBeforeCrossOriginRefresh = fetchCalls.length;
+    const crossOriginRefresh = await auth.POST(
+      new Request('https://console.vntez.test/api/auth/refresh', {
+        method: 'POST',
+        headers: { cookie: sessionCookie, origin: 'https://untrusted.console.vntez.test' },
+      }),
+    );
+    expect(crossOriginRefresh.status).toBe(403);
+    expect(fetchCalls.length).toBe(callsBeforeCrossOriginRefresh);
 
     // 3. GET /api/auth/me -> triggers transparent refresh because expires_in=30s < 60s buffer
     const meRes = await auth.GET(
