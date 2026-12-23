@@ -14,6 +14,7 @@ npm install @vntez/sdk
 
 [VNTEZ Docs](https://vntez-docs.vercel.app) is the maintained source for setup instructions, API details, security guidance, and examples:
 
+- [SDK landing page](https://vntez-docs.vercel.app/sdk)
 - [IAM quickstart](https://vntez-docs.vercel.app/docs/cloud/vntez-iam/quickstart)
 - [SDK API reference](https://vntez-docs.vercel.app/docs/cloud/vntez-iam/sdk)
 - [Remote Config SDK guide](https://vntez-docs.vercel.app/docs/cloud/vntez-iam/remote-config-sdk)
