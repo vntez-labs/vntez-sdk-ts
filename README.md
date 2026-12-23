@@ -16,6 +16,8 @@ npm install @vntez/sdk
 
 - [IAM quickstart](https://vntez-docs.vercel.app/docs/cloud/vntez-iam/quickstart)
 - [SDK API reference](https://vntez-docs.vercel.app/docs/cloud/vntez-iam/sdk)
+- [Remote Config SDK guide](https://vntez-docs.vercel.app/docs/cloud/vntez-iam/remote-config-sdk)
+- [Edge Storage SDK upload guide](https://vntez-docs.vercel.app/docs/cloud/edge-storage/sdk)
 - [Analytics SDK guide](https://vntez-docs.vercel.app/docs/cloud/vntez-analytics/sdk-ingestion)
 - [Analytics API and report availability](https://vntez-docs.vercel.app/docs/cloud/vntez-analytics/api)
 
