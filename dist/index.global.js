@@ -755,22 +755,27 @@ var Vntez = (() => {
 
   // src/auth.ts
   function getAuth(app = getApp()) {
+    const config = app._getConfig();
     return app._getModule("auth", () => new AuthModule({
       appId: app._requireClientId("auth"),
-      iamUrl: app._getConfig().iamUrl
+      iamUrl: config.iamUrl
     }));
   }
 
   // src/modules/config/index.ts
   var ConfigModule = class {
     appId;
-    iamUrl;
+    remoteConfigUrl;
+    environment;
     constructor(config) {
       this.appId = config.appId;
-      this.iamUrl = config.iamUrl || "https://vntez-iam.vercel.app";
+      this.remoteConfigUrl = (config.remoteConfigUrl || config.iamUrl || "https://iam.hnamhocit.workers.dev").replace(/\/+$/, "");
+      this.environment = config.environment || "production";
     }
     async get() {
-      const response = await fetch(`${this.iamUrl}/api/v1/apps/${encodeURIComponent(this.appId)}/config`, {
+      const url = new URL(`${this.remoteConfigUrl}/api/remote-config/${encodeURIComponent(this.appId)}`);
+      if (this.environment !== "production") url.searchParams.set("environment", this.environment);
+      const response = await fetch(url, {
         method: "GET",
         headers: {
           "Accept": "application/json"
@@ -786,9 +791,11 @@ var Vntez = (() => {
 
   // src/config.ts
   function getConfig(app = getApp()) {
+    const config = app._getConfig();
     return app._getModule("config", () => new ConfigModule({
       appId: app._requireClientId("config"),
-      iamUrl: app._getConfig().iamUrl
+      remoteConfigUrl: config.remoteConfigUrl ?? config.iamUrl,
+      environment: config.remoteConfigEnvironment
     }));
   }
 
@@ -932,8 +939,9 @@ var Vntez = (() => {
   // src/upload.ts
   function getUpload(app = getApp()) {
     app._requireClientId("upload");
+    const config = app._getConfig();
     return app._getModule("upload", () => new UploadModule({
-      uploadUrl: app._getConfig().uploadUrl,
+      uploadUrl: config.uploadUrl,
       getAuthToken: () => getAuth(app).getToken()
     }));
   }

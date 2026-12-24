@@ -5,8 +5,9 @@ import { UploadModule } from './modules/upload';
 /** Get the Upload module for an app, defaulting to the initialized default app. */
 export function getUpload(app: VntezApp = getApp()): UploadModule {
   app._requireClientId('upload');
+  const config = app._getConfig();
   return app._getModule('upload', () => new UploadModule({
-    uploadUrl: app._getConfig().uploadUrl,
+    uploadUrl: config.uploadUrl,
     getAuthToken: () => getAuth(app).getToken(),
   }));
 }

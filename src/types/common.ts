@@ -4,6 +4,8 @@ export interface VntezClientConfig {
   /** Canonical OAuth client identifier for new integrations. */
   clientId?: string;
   iamUrl?: string;      // default: 'https://vntez-iam.vercel.app'
+  remoteConfigUrl?: string; // default: IAM Remote Config Worker origin
+  remoteConfigEnvironment?: RemoteConfigEnvironment;
   uploadUrl?: string;   // default: 'https://upload.vntez.com'
   analytics?: VntezAnalyticsConfig;
 }
@@ -14,6 +16,8 @@ export interface VntezConfig {
   /** @deprecated Use clientId. Kept for 0.x compatibility. */
   appId?: string;
   iamUrl?: string;
+  remoteConfigUrl?: string;
+  remoteConfigEnvironment?: RemoteConfigEnvironment;
   uploadUrl?: string;
   analytics?: VntezAnalyticsConfig;
 }
@@ -55,6 +59,8 @@ export interface RemoteConfigResponse<T = Record<string, unknown>> {
   enabled: boolean;
   config: T;
 }
+
+export type RemoteConfigEnvironment = "development" | "staging" | "production";
 
 export interface FileInfo {
   key: string;

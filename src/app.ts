@@ -49,6 +49,8 @@ function configSignature(config: VntezConfig): string {
   return JSON.stringify({
     clientId: config.clientId ?? config.appId,
     iamUrl: config.iamUrl,
+    remoteConfigUrl: config.remoteConfigUrl,
+    remoteConfigEnvironment: config.remoteConfigEnvironment,
     uploadUrl: config.uploadUrl,
     analytics: config.analytics && {
       endpoint: config.analytics.endpoint,
